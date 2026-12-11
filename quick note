@@ -1,0 +1,70 @@
+import sqlite3
+from datetime import datetime
+from flask import Flask, request, jsonify, render_template
+
+app = Flask(__name__)
+DB_NAME = "notes.db"
+
+
+def get_db_connection():
+    conn = sqlite3.connect(DB_NAME)
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
+def init_db():
+    with get_db_connection() as conn:
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS notes (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                text TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            )
+        """)
+        conn.commit()
+
+
+@app.route("/")
+def index():
+    return render_template("index.html")
+
+
+@app.route("/notes", methods=["GET"])
+def get_notes():
+    with get_db_connection() as conn:
+        rows = conn.execute(
+            "SELECT id, text, created_at FROM notes ORDER BY id DESC"
+        ).fetchall()
+    notes = [dict(row) for row in rows]
+    return jsonify(notes), 200
+
+
+@app.route("/notes", methods=["POST"])
+def add_note():
+    data = request.get_json(silent=True) or {}
+    text = data.get("text", "").strip()
+
+    # Server-side validation to refuse empty notes
+    if not text:
+        return jsonify({"error": "Note text cannot be empty."}), 400
+
+    created_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+    with get_db_connection() as conn:
+        cursor = conn.execute(
+            "INSERT INTO notes (text, created_at) VALUES (?, ?)",
+            (text, created_at)
+        )
+        conn.commit()
+        note_id = cursor.lastrowid
+
+    return jsonify({
+        "id": note_id,
+        "text": text,
+        "created_at": created_at
+    }), 201
+
+
+if __name__ == "__main__":
+    init_db()
+    app.run(debug=True)
